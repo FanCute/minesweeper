@@ -285,7 +285,6 @@
 
 <!-- 浏览器现场求解引擎：fengari 跑游戏原码 HintTrigger，对当前盘面实时推理 -->
 <script src="fengari-web.js"></script>
-<script src="solver_bundle.js"></script>
 <script src="game_data.js"></script>
 <script src="hint_data.js"></script>
 <script>
@@ -854,9 +853,21 @@
   })();
 
   let liveData=null;   // 现场求解结果 {mines,safes,h}
+  // 2.1MB 求解引擎改为按需加载：不阻塞首屏，点「提示」时才拉
+  let solverLoading=false;
+  function loadSolver(){
+    if(solverLoading||window.Solver)return;
+    solverLoading=true;
+    const s=document.createElement('script');
+    s.src='solver_bundle.js';
+    s.onload=()=>{toast('求解引擎已就绪')};
+    s.onerror=()=>{solverLoading=false;toast('求解引擎加载失败，改用预置轨迹')};
+    document.body.appendChild(s);
+  }
   // 单步提示：直接用游戏原码（Lua）算出的 圆/环 + 文案，一次给全
   function doHint(){
     if(!G||over)return;
+    if(!(window.Solver&&window.Solver.ready))loadSolver();
     const live=(window.Solver&&window.Solver.ready)?liveSolve():null;
     if(live && live.ok){
       // ★ 现场求解：读的是玩家当前盘面，不是预导出的轨迹步
