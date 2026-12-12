@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>扫雷~</title>
+<style>
+  :root{
+    --bg:#0f1219; --panel:#171c27; --panel2:#1e2533; --line:#2b3446;
+    --txt:#e6e9f2; --sub:#8994ab; --accent:#7aa2f7; --red:#e8564b; --green:#43c07a;
+    --mine:#e8564b; --safe:#4aa3ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,"Microsoft YaHei",sans-serif;font-size:14px}
+  .wrap{max-width:1180px;margin:0 auto;padding:18px 20px 40px}
+  h1{font-size:20px;margin:0 0 4px;font-weight:700}
+  .top-sub{color:var(--sub);font-size:12.5px;margin-bottom:16px;line-height:1.6}
+  .warn{background:#2a2015;border:1px solid #6b4f1f;color:#e8c87a;padding:8px 12px;border-radius:8px;font-size:12px;margin-bottom:16px;line-height:1.6}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--sub);font-weight:600;letter-spacing:.5px}
+
+  /* 棋盘工具条：左=缩放，右=剩余雷 / 用时 */
+  .boardbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;flex-wrap:wrap}
+  .zoom{display:flex;align-items:center;gap:6px}
+  .zbtn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;
+        min-width:30px;height:28px;padding:0 10px;cursor:pointer;font-size:14px;line-height:1}
+  .zbtn:hover{border-color:var(--accent)}
+  .zbtn.wide{font-size:12px}
+  .zval{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;min-width:78px;text-align:center}
+  .hudright{display:flex;gap:8px;align-items:center}
+
+  /* 选盘 */
+  .games{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+  .gbtn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:9px;
+        padding:8px 12px;cursor:pointer;text-align:left;min-width:150px;transition:.15s}
+  .gbtn:hover{border-color:var(--accent)}
+  .gbtn.on{border-color:var(--accent);background:#1c2a48;box-shadow:0 0 0 1px var(--accent) inset}
+  .gbtn b{display:block;font-size:12.5px;white-space:nowrap}
+  .gbtn span{display:block;font-size:11px;color:var(--sub);margin-top:2px}
+
+  /* HUD */
+  .hud{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-variant-numeric:tabular-nums}
+  .stat b{color:var(--accent)}
+  .btn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;
+       padding:7px 14px;cursor:pointer;font-size:13px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:#1c3a6e;border-color:#2f5aa8;color:#dce8ff}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .spacer{flex:1}
+
+  /* 棋盘 */
+  .board-wrap{background:#0b0e15;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;display:inline-block}
+  .board{display:grid;gap:0;line-height:0;user-select:none;-webkit-user-select:none}
+  .cell{width:var(--cs,40px);height:var(--cs,40px);position:relative;cursor:pointer;line-height:0}
+  .cell img{width:100%;height:100%;display:block;pointer-events:none;image-rendering:auto}
+  .cell.revealed{cursor:default}
+  /* 未翻开=双色棋盘 #EDEFFB/#E0E5F8; 已翻开单色 #526091 */
+  .cell.hidden-a{background:#EDEFFB}
+  .cell.hidden-b{background:#E0E5F8}
+  .cell .qm{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+            font-size:22px;font-weight:700;color:#2a3a72;line-height:1;pointer-events:none}
+  /* 问号格改用 200x200「问号格A/B」图片，文字 .qm 仅作兜底 */
+  .cell.qmark .qm{display:none}
+  /* 游戏同款提示：数字格=空心圆环(蓝/红)，未知格=半透明圆，结论=红环雷/绿环安全 */
+  .cell .hintDisc,.cell .hintRing,.cell .hintRing2{position:absolute;pointer-events:none;display:none}
+  .cell .hintDisc{inset:5%;border-radius:50%;z-index:2}
+  .cell .hintRing,.cell .hintRing2{inset:1px;border:3px solid var(--hc,#2563EB);border-radius:50%;box-sizing:border-box;z-index:3}
+  .cell.hDisc .hintDisc{display:block}
+  .cell.hRing .hintRing{display:block}
+  .cell.hRing2 .hintRing2{display:block}
+  .cell.justhint{animation:pulse .9s ease}
+  @keyframes pulse{0%{transform:scale(1)}40%{transform:scale(1.12)}100%{transform:scale(1)}}
+  .legend i.ring{border-radius:50%;border:2px solid var(--mine);background:transparent}
+  .legend i.ring.safe{border-color:var(--safe)}
+  /* QQSL 口径：整格涂色（红=雷 / 绿=安全 / 自定义色） */
+  .cell .paint{position:absolute;inset:0;pointer-events:none;display:none;z-index:1;mix-blend-mode:multiply}
+  .cell.painted .paint{display:block}
+  /* 推演/进度条 */
+  .modebar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .modebar .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .modebar .seg button{background:var(--panel2);border:0;color:var(--sub);padding:6px 12px;cursor:pointer;font-size:12.5px}
+  .modebar .seg button.on{background:#1c3a6e;color:#dce8ff}
+  .qqslbar{margin-top:10px;padding:10px 12px 11px;background:var(--panel2);border:1px solid var(--line);border-radius:9px}
+  .qsrow{display:flex;align-items:center;gap:8px}
+  .qsrow input[type=range]{flex:1;min-width:0;display:block;accent-color:var(--accent)}
+  .qs-arrow{flex:0 0 auto;width:30px;height:28px;padding:0;background:#232b3a;border:1px solid var(--line);
+           color:var(--txt);border-radius:8px;cursor:pointer;font-size:16px;line-height:1;font-family:inherit}
+  .qs-arrow:hover{border-color:var(--accent);color:#fff;background:#1c2a48}
+  .qs-arrow:disabled{opacity:.35;cursor:not-allowed;border-color:var(--line);background:#232b3a}
+  .qqslbar .stepnum{font-variant-numeric:tabular-nums;color:var(--accent);min-width:74px;text-align:right}
+  .qqslbar .hintline{margin-top:7px;font-size:12px;color:var(--txt);line-height:1.6}
+  .qqslbar .hintline .lb{color:var(--sub)}
+  .swatch{width:16px;height:16px;border-radius:4px;border:1px solid var(--line);cursor:pointer;display:inline-block}
+  .swatch.on{box-shadow:0 0 0 2px var(--accent)}
+
+  /* 右侧操作区 */
+  .toolsec{padding:12px 0;border-top:1px dashed #2b3446}
+  .toolsec:first-of-type{border-top:0;padding-top:2px}
+  .trow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .trow:last-child{margin-bottom:0}
+  .tname{font-size:12px;color:var(--sub);min-width:28px}
+  .trow .btn{padding:6px 12px;font-size:12.5px}
+  .seg2{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg2 button{background:var(--panel2);border:0;color:var(--sub);padding:6px 13px;cursor:pointer;
+               font-size:12.5px;font-family:inherit;transition:.12s}
+  .seg2 button+button{border-left:1px solid var(--line)}
+  .seg2 button.on{background:#1c3a6e;color:#dce8ff}
+  .palette{display:grid;grid-template-columns:repeat(7,40px);gap:4px;margin:2px 0}
+  .palette button{width:40px;height:40px;border-radius:8px;border:2px solid transparent;cursor:pointer;padding:0;
+                  box-shadow:0 0 0 1px #0b0e15 inset;transition:.12s}
+  .palette button:hover{transform:translateY(-1px)}
+  .palette button.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+  #hintOut{max-height:190px;overflow:auto}
+  #hintOut:empty{display:none}
+  #hintOut .hint-text:first-child{margin-top:10px}
+  /* 玩家自画：染色层(半透明) / 圆圈层（数字格=环，未开格=实心圆） */
+  .cell .uDisc,.cell .uRing{position:absolute;pointer-events:none;display:none}
+  .cell .uDisc{inset:6%;border-radius:50%;z-index:4}
+  .cell .uRing{inset:2px;border-radius:50%;z-index:5;
+               -webkit-mask:radial-gradient(circle at 50% 50%,transparent 0 54%,#000 55%);
+               mask:radial-gradient(circle at 50% 50%,transparent 0 54%,#000 55%)}
+  .cell.uDiscOn .uDisc{display:block}
+  .cell.uRingOn .uRing{display:block}
+
+  /* 游戏同款提示文案窗：米白面板 + 紫头带 + 可拖动 + 可叉掉 */
+  .hintwin{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(520px,92vw);
+           background:#FCF9F2;border:2px solid #7966BE;border-radius:12px;box-shadow:0 10px 34px rgba(0,0,0,.45);
+           z-index:80;overflow:hidden;display:none}
+  .hintwin.show{display:block}
+  .hw-head{height:40px;background:#7966BE;color:#FCF9F2;display:flex;align-items:center;justify-content:space-between;
+           padding:0 10px 0 14px;font-size:13px;font-weight:600;cursor:move;user-select:none}
+  .hw-close{width:26px;height:26px;border:0;border-radius:50%;background:#2E2F44;color:#fff;font-size:17px;
+            line-height:26px;text-align:center;cursor:pointer;padding:0}
+  .hw-body{padding:12px 16px 14px;font-size:13px;line-height:1.85;color:#24263a;min-height:54px;white-space:pre-line}
+
+  /* 侧栏 */
+  .hintbox{min-height:80px}
+  .stage-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px}
+  .stage-direct{background:#1a3a2a;color:#6be0a0;border:1px solid #2c7048}
+  .stage-minus{background:#1a2e4a;color:#79b6ff;border:1px solid #2f5a9c}
+  .stage-enumerate{background:#3a2a1a;color:#f0b96e;border:1px solid #7a5a2c}
+  .stage-start{background:#2a2a3a;color:#b0b6d0;border:1px solid #4a4a66}
+  .stage-prob{background:#3a1a2a;color:#f08ab0;border:1px solid #7a2c48}
+  .hint-text{font-size:12.5px;line-height:1.65;color:var(--txt)}
+  .hint-count{font-size:12px;color:var(--sub);margin-top:6px}
+  .legend{display:flex;gap:14px;font-size:11.5px;color:var(--sub);margin-top:10px;flex-wrap:wrap}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+  .steps{font-size:11.5px;color:var(--sub);line-height:1.7;max-height:260px;overflow:auto}
+  .steps .cur{color:var(--accent)}
+  .kv{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px solid #232b3a}
+  .kv span:last-child{color:var(--accent);font-variant-numeric:tabular-nums}
+  .toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);background:#1c2a48;border:1px solid var(--accent);
+         color:#dce8ff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:99;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1}
+
+  /* ===== 移动端适配（宽屏完全保持原样） ===== */
+  @media (max-width:820px){
+    .wrap{padding:12px 10px 32px}
+    h1{font-size:18px}
+    .top-sub{font-size:12px;margin-bottom:12px}
+    .warn{font-size:11.5px;padding:7px 10px}
+    /* 单列：棋盘在上，操作区自然排到下方 */
+    /* 必须 minmax(0,1fr)+min-width:0，否则 grid 子项被大棋盘撑宽，resize 死锁 */
+    .layout{grid-template-columns:minmax(0,1fr);gap:14px}
+    .layout>*{min-width:0}
+    .card{padding:10px;min-width:0}
+    /* 棋盘容器自适应，横向滑动兜底 */
+    .board-wrap{display:block;width:100%;max-width:100%;overflow-x:auto;
+                -webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;-webkit-touch-callout:none}
+    /* 触摸目标放大 */
+    .zbtn{min-width:36px;height:36px;padding:0 12px}
+    .qs-arrow{width:38px;height:38px;font-size:20px}
+    .btn{padding:10px 14px;font-size:14px}
+    .trow .btn{padding:9px 12px;font-size:13px}
+    .seg2 button{padding:10px 14px;font-size:14px}
+    .modebar .seg button{padding:9px 12px}
+    .gbtn{min-width:0;flex:1 1 46%;padding:9px 10px}
+    .gbtn b{font-size:12px;white-space:normal;word-break:break-all}
+    .swatch{width:26px;height:26px}
+    .palette{grid-template-columns:repeat(7,minmax(0,40px));gap:6px}
+    .palette button{width:40px;height:40px}
+    .hintwin{bottom:12px;width:min(520px,94vw)}
+    .hw-body{padding:10px 14px;font-size:12.5px}
+    /* toast 移到棋盘下方，避免开局时盖住标题/选盘 */
+    .toast{top:auto;bottom:46%;font-size:12px;padding:9px 14px;max-width:90vw;text-align:center}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>高难题库16×16/60雷</h1>
+
+  <div class="games" id="games"></div>
+
+  <div class="layout">
+    <div class="card">
+      <div class="boardbar">
+        <div class="zoom">
+          <button class="zbtn" id="zoomOut" title="缩小">－</button>
+          <span class="zval" id="zoomVal">每格 40 px</span>
+          <button class="zbtn" id="zoomIn" title="放大">＋</button>
+          <button class="zbtn wide" id="zoomFit">适应宽度</button>
+        </div>
+        <div class="hudright">
+          <span class="stat">剩余雷 <b id="mineLeft">60</b></span>
+          <span class="stat">用时 <b id="timer">0</b>s</span>
+        </div>
+      </div>
+      <div class="board-wrap"><div class="board" id="board"></div></div>
+      <!-- 解题轨迹进度条（棋盘下方）：左右箭头=上/下一步；第 n 步=之前所有步已落地 + 本步只染色 -->
+      <div class="qqslbar" id="qqslBar">
+        <div class="qsrow">
+          <button class="qs-arrow" id="qqslPrev" title="上一步（←）">‹</button>
+          <input type="range" id="qqslRange" min="0" max="0" value="0">
+          <button class="qs-arrow" id="qqslNext" title="下一步（→）">›</button>
+        </div>
+        <div class="hintline" id="qqslHintLine">第0/61步 首开中心格 · 确定雷 0 格 · 安全格 0 格（首开中心格）</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>操作</h2>
+
+        <div class="toolsec">
+          <div class="trow">
+            <button class="btn" id="resetBtn">重开本局</button>
+            <button class="btn" id="undoBtn">撤销上步</button>
+          </div>
+        </div>
+
+        <div class="toolsec">
+          <div class="trow">
+            <button class="btn primary" id="hintBtn">单步提示</button>
+            <button class="btn" id="applyBtn" disabled>应用提示</button>
+          </div>
+          <div class="hintbox" id="hintOut"></div>
+        </div>
+
+        <div class="toolsec">
+          <div class="trow">
+            <span class="tname">动作</span>
+            <div class="seg2" id="modeSeg">
+              <button data-mode="open" class="on">开格</button>
+              <button data-mode="paint">染色</button>
+              <button data-mode="circle">画圆</button>
+            </div>
+          </div>
+          <div class="trow">
+            <span class="tname">问号</span>
+            <div class="seg2" id="qmSeg">
+              <button data-qm="1">开</button>
+              <button data-qm="0" class="on">关</button>
+            </div>
+          </div>
+          <div class="trow">
+            <div class="palette" id="palette"></div>
+          </div>
+          <div class="trow">
+            <button class="btn" id="clearPaintBtn">清除所有染色</button>
+            <button class="btn" id="clearCircleBtn">清除所有圆圈</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h2>题目信息</h2>
+        <div class="kv"><span>种子</span><span id="iSeed">-</span></div>
+        <div class="kv"><span>规格</span><span id="iSpec">-</span></div>
+        <div class="kv"><span>步数</span><span id="iSteps">-</span></div>
+        <div class="kv"><span>难度</span><span id="iDiff">-</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- 游戏同款提示文案窗（可拖动 / 可叉掉） -->
+<div class="hintwin" id="hintWin">
+  <div class="hw-head" id="hwHead"><span id="hwTitle">提示</span><button class="hw-close" id="hwClose" title="收起提示">×</button></div>
+  <div class="hw-body" id="hwBody"></div>
+</div>
+
+<!-- 浏览器现场求解引擎：fengari 跑游戏原码 HintTrigger，对当前盘面实时推理 -->
+<script src="fengari-web.js"></script>
+<script src="solver_bundle.js"></script>
+<script src="game_data.js"></script>
+<script src="hint_data.js"></script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const A='', B='';
+  const CELLDIR='';
+  const IMG={
+    blank:A+'blank.png',
+    // 未开格：200×200 双色棋盘（A=#EDEFFB / B=#E0E5F8）
+    cellA:CELLDIR+'tileA.png', cellB:CELLDIR+'tileB.png',
+    qmA:CELLDIR+'qmA.png',  qmB:CELLDIR+'qmB.png',
+    // 旗也分 A/B 两色底，按格子奇偶取图
+    flagA:CELLDIR+'flagA.png', flagB:CELLDIR+'flagB.png',
+    // 游戏里 0 邻雷的已开格显示蓝底空白，不显示「数字0」（那张图只用于计数牌）
+    n:{0:A+'blank.png',1:A+'big1.png',2:A+'big2.png',3:A+'big3.png',
+       4:A+'big4.png',5:A+'big5.png',6:A+'big6.png',7:A+'big7.png',8:A+'big8.png'},
+    mine:CELLDIR+'mine.png', boom:CELLDIR+'boom.png'
+  };
+  // 游戏 HINT_C_COL（c1..cN）与结论环亮红/亮绿
+  const HINT_COL=['#2563EB','#B00020','#2E7D32','#EAB308','#8B5CF6','#EA580C','#0E7490','#DB2777','#6B7280','#8B4513','#1F2937','#D6B87A','#38BDF8','#A89060'];
+  const CONCL_MINE='#FF0000', CONCL_SAFE='#00C853';
+  let G=null, board=null, cells=[], flagCount=0, openedSafe=0, timer=0, tick=null, over=false;
+  let hintIdx=-1, hintData=null, hintShownIdx=-1, hintMode='';
+
+  function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),1800)}
+
+  // 由bits生成完整答案: -1=雷, 0..8=数字
+  function buildFull(g){
+    const R=g.rows,C=g.cols,full=Array.from({length:R},()=>Array(C).fill(0));
+    for(let r=0;r<R;r++)for(let c=0;c<C;c++)if(g.bits[r*C+c]==='1')full[r][c]=-1;
+    for(let r=0;r<R;r++)for(let c=0;c<C;c++){
+      if(full[r][c]===-1)continue;let n=0;
+      for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+        if(!dr&&!dc)continue;const nr=r+dr,nc=c+dc;
+        if(nr>=0&&nr<R&&nc>=0&&nc<C&&full[nr][nc]===-1)n++;
+      }
+      full[r][c]=n;
+    }
+    return full;
+  }
+
+  function renderGames(){
+    $('games').innerHTML='';
+    GAMES.forEach((g,i)=>{
+      const b=document.createElement('button');b.className='gbtn'+(G&&G.id===g.id?' on':'');
+      // 只留一行：SeedN/k3=xx,clu=xx,unk=xx
+      const eng=(g.eng||'').split(/\s+/).filter(Boolean)
+        .map(t=>t.replace(/^cl=/,'clu=')).join(',');
+      b.innerHTML='<b>Seed'+(i+1)+'/'+eng+'</b>';
+      b.onclick=()=>startGame(g);
+      $('games').appendChild(b);
+    });
+  }
+
+  function startGame(g){
+    G=g; board=buildFull(g); over=false; flagCount=0; openedSafe=0; hintIdx=-1; hintData=null; hintShownIdx=-1; hintMode=''; liveData=null;
+    qqslStep=0;
+    clearPaint();
+    hideHintWin();
+    $('mineLeft').textContent=g.mines; $('timer').textContent='0';
+    const gi=GAMES.indexOf(g);
+    $('iSeed').textContent=gi+1;
+    $('iSpec').textContent=g.rows+'×'+g.cols+'/'+g.mines+'雷';
+    $('iSteps').textContent=(g.steps?g.steps.length:g.total)+'步';
+    $('iDiff').textContent=(typeof g.diff==='number')?g.diff.toFixed(2):'-';
+    $('hintOut').innerHTML='';
+    $('applyBtn').disabled=true;
+    // 真正重置计时：必须把 tick 清成 null，否则 startTimer 里的 if(tick)return 会挡住重新计时
+    clearInterval(tick);tick=null;timer=0;
+    hist=[];mode='open';qmOn=false;syncTools();
+    renderBoard();renderGames();
+    // 移动端开局自动把棋盘缩到屏宽，避免默认 23 列 ×40px 横向溢出
+    if(window.innerWidth<=820)zoomFit();
+    // 首帧：第 0 步（首开中心格）落点 + 只染色；提示从下一步开始
+    hintIdx=1;
+    qqslGoto(0,true);
+    toast('已加载：'+g.sub+' · 已自动首击 (8,8)');
+  }
+
+  // 把轨迹board快照渲染到棋盘 ('.'未开 'F'旗 '0-8'数字 'X'爆雷)
+  function replayBoard(boardStr){
+    if(!boardStr)return;
+    openedSafe=0;
+    for(let r=0;r<G.rows;r++){
+      for(let c=0;c<G.cols;c++){
+        const ch=boardStr[r]?boardStr[r][c]:'.',d=cells[r][c];
+        if(ch>='0'&&ch<='9'){setCell(r,c,'num',+ch);openedSafe++}
+        else if(ch==='F'){setCell(r,c,'flag')}
+        else if(ch==='X'){setCell(r,c,'boom')}
+        else{setCell(r,c,'blank')}
+      }
+    }
+    flagCount=0;for(let r=0;r<G.rows;r++)for(let c=0;c<G.cols;c++)if(cells[r][c].dataset.mark==='flag')flagCount++;
+    $('mineLeft').textContent=G.mines-flagCount;
+  }
+
+  // 每格像素尺寸（默认 40px，可 －/＋ 调、可一键适应宽度）
+  let cellSize=40;
+  function applySize(){
+    const el=$('board');if(!el||!G)return;
+    el.style.setProperty('--cs',cellSize+'px');
+    el.style.gridTemplateColumns='repeat('+G.cols+','+cellSize+'px)';
+    $('zoomVal').textContent='每格 '+cellSize+' px';
+  }
+  function zoomBy(d){cellSize=Math.max(16,Math.min(72,cellSize+d));applySize()}
+  function zoomFit(){
+    if(!G)return;
+    const card=$('board').closest('.card');
+    const avail=(card?card.clientWidth:600)-28-22;   // 卡片内边距 + 棋盘容器内边距/边框
+    // 移动端允许更小的格子，保证整盘塞进屏宽（最低 14px 仍能点/看清数字）
+    const mobile=window.innerWidth<=820;
+    const lo=mobile?14:16;
+    cellSize=Math.max(lo,Math.min(72,Math.floor(avail/G.cols)));
+    applySize();
+  }
+
+  function renderBoard(){
+    const el=$('board');el.innerHTML='';applySize();
+    cells=[];
+    for(let r=0;r<G.rows;r++){
+      cells[r]=[];
+      for(let c=0;c<G.cols;c++){
+        const d=document.createElement('div');
+        d.className='cell '+((r+c)%2===0?'hidden-a':'hidden-b');
+        d.innerHTML='<img src="'+((r+c)%2===0?IMG.cellA:IMG.cellB)+'" alt=""><div class="qm">?</div>'+
+                    '<div class="paint"></div>'+
+                    '<div class="hintDisc"></div><div class="hintRing"></div><div class="hintRing2"></div>'+
+                    '<div class="uDisc"></div><div class="uRing"></div>';
+        d.onclick=()=>{if(d._longFired){d._longFired=false;return}onPrimary(r,c)};
+        d.oncontextmenu=e=>{e.preventDefault();onSecondary(r,c)};
+        // 移动端长按 = 右键插旗；触发后吞掉随后的 click
+        let _lp=null,_lx=0,_ly=0;
+        d.addEventListener('touchstart',e=>{
+          if(e.touches.length!==1)return;
+          _lx=e.touches[0].clientX;_ly=e.touches[0].clientY;
+          _lp=setTimeout(()=>{_lp=null;d._longFired=true;onSecondary(r,c)},520);
+        },{passive:true});
+        d.addEventListener('touchmove',e=>{
+          if(_lp&&e.touches[0]&&(Math.abs(e.touches[0].clientX-_lx)>16||Math.abs(e.touches[0].clientY-_ly)>16)){clearTimeout(_lp);_lp=null}
+        },{passive:true});
+        const _lpCancel=()=>{if(_lp){clearTimeout(_lp);_lp=null}};
+        d.addEventListener('touchend',_lpCancel,{passive:true});
+        d.addEventListener('touchcancel',_lpCancel,{passive:true});
+        d.dataset.r=r;d.dataset.c=c;
+        el.appendChild(d);cells[r][c]=d;
+      }
+    }
+  }
+
+  const revealed=()=>cells.flat().filter(c=>c.classList.contains('revealed')).length;
+  function setCell(r,c,kind,num){
+    const d=cells[r][c],img=d.querySelector('img');
+    const even=((r+c)%2===0);
+    d.classList.remove('qmark');
+    if(kind==='num'){
+      img.src=IMG.n[num]||IMG.blank;img.style.display='block';
+      d.classList.add('revealed');d.dataset.mark='';discToRing(d);
+    }
+    else if(kind==='flag'){img.src=even?IMG.flagA:IMG.flagB;img.style.display='block';d.dataset.mark='flag'}
+    else if(kind==='qm'){img.src=even?IMG.qmA:IMG.qmB;img.style.display='block';d.classList.add('qmark');d.dataset.mark='qm'}
+    else if(kind==='mine'){img.src=IMG.mine;img.style.display='block';d.classList.add('revealed');d.dataset.mark='';discToRing(d)}
+    else if(kind==='boom'){img.src=IMG.boom;img.style.display='block';d.classList.add('revealed');d.dataset.mark='';discToRing(d)}
+    else if(kind==='blank'){
+      img.src=even?IMG.cellA:IMG.cellB;img.style.display='block';
+      d.classList.remove('revealed');d.dataset.mark='';
+    }
+  }
+  function setQM(r,c){setCell(r,c,'qm')}
+  function clearHintLayer(){cells.flat().forEach(d=>d.classList.remove('hDisc','hRing','hRing2','justhint'))}
+  function clearAllMarks(){clearHintLayer()}
+  // QQSL 涂色：整格染色（红=雷/绿=安全/自定义），可多色同格（用渐变叠加的取色）
+  function setPaint(r,c,col){
+    const d=cells[r]&&cells[r][c];if(!d)return;
+    const p=d.querySelector('.paint');
+    p.style.background=col||'transparent';
+    d.classList.toggle('painted',!!col);
+  }
+  function clearPaint(){cells.flat().forEach(d=>{
+    d.classList.remove('painted');
+    d.querySelector('.paint').style.background='transparent';
+    delete d.dataset.pc;
+  })}
+  // 按 QQSL 轨迹步给盘面染色：确定雷=红 安全=绿
+  function paintStep(s){
+    clearPaint();
+    if(!s)return;
+    s.mines.forEach(([r,c])=>setPaint(r,c,'#e53935'));
+    s.safes.forEach(([r,c])=>setPaint(r,c,'#43a047'));
+  }
+
+  // ===== 玩家标记工具：动作 开格/染色/画圆 · 颜色 · 清除 · 撤销 =====
+  // 颜色与游戏提示同源（HINT_C_COL 的 14 色）
+  const PALETTE=[
+    {n:'蓝',c:'#2563EB'},{n:'红',c:'#B00020'},{n:'绿',c:'#2E7D32'},{n:'黄',c:'#EAB308'},
+    {n:'紫',c:'#8B5CF6'},{n:'橙',c:'#EA580C'},{n:'青',c:'#0E7490'},{n:'粉',c:'#DB2777'},
+    {n:'灰',c:'#6B7280'},{n:'棕',c:'#8B4513'},{n:'墨',c:'#1F2937'},{n:'米',c:'#D6B87A'},
+    {n:'水',c:'#38BDF8'},{n:'砂',c:'#A89060'}
+  ];
+  let mode='open', qmOn=false, curColor=PALETTE[0].c, hist=[], pending=null;
+
+  function hexA(hex,a){
+    const n=parseInt(hex.slice(1),16);
+    return 'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+a+')';
+  }
+  // 染色：只能染未翻开的格子；同色再点一次=擦掉
+  function paintToggle(r,c){
+    const d=cells[r]&&cells[r][c];if(!d)return;
+    if(d.classList.contains('revealed')){toast('已翻开的格子不能染色');return}
+    const p=d.querySelector('.paint');
+    if(d.dataset.pc===curColor){
+      p.style.background='transparent';d.classList.remove('painted');delete d.dataset.pc;
+    }else{
+      p.style.background=hexA(curColor,0.55);d.classList.add('painted');d.dataset.pc=curColor;
+    }
+  }
+  // 画圆：同格可多色叠加成扇形饼图；已开数字格画同款扇形环（中空，不挡数字）
+  function circleToggle(r,c){
+    const d=cells[r]&&cells[r][c];if(!d)return;
+    const ud=d.querySelector('.uDisc'),ur=d.querySelector('.uRing');
+    let cols=(d.dataset.ucol||'').split(',').filter(Boolean);
+    const i=cols.indexOf(curColor);
+    if(i>=0)cols.splice(i,1); else cols.push(curColor);
+    if(!cols.length){
+      delete d.dataset.ucol;
+      d.classList.remove('uDiscOn','uRingOn');
+      ud.style.background='';ur.style.background='';
+      return;
+    }
+    d.dataset.ucol=cols.join(',');
+    if(d.classList.contains('revealed')){
+      d.classList.remove('uDiscOn');ud.style.background='';
+      renderPie(ur,cols,0.85);d.classList.add('uRingOn');
+    }else{
+      d.classList.remove('uRingOn');ur.style.background='';
+      renderPie(ud,cols,0.5);d.classList.add('uDiscOn');
+    }
+  }
+  function clearUserPaints(){
+    cells.flat().forEach(d=>{
+      d.classList.remove('painted');
+      d.querySelector('.paint').style.background='transparent';
+      delete d.dataset.pc;
+    });
+  }
+  function clearUserCircles(){
+    cells.flat().forEach(d=>{
+      d.classList.remove('uDiscOn','uRingOn');
+      d.querySelector('.uDisc').style.background='';
+      d.querySelector('.uRing').style.background='';
+      delete d.dataset.ucol;
+    });
+  }
+  // 翻开后把「圆」降级成「环」，颜色/扇形原样保留，避免实心圆挡住数字
+  function discToRing(d){
+    if(!d.classList.contains('uDiscOn'))return;
+    const cols=(d.dataset.ucol||curColor).split(',').filter(Boolean);
+    d.classList.remove('uDiscOn');
+    d.querySelector('.uDisc').style.background='';
+    renderPie(d.querySelector('.uRing'),cols,0.85);
+    d.classList.add('uRingOn');
+  }
+
+  // ===== 快照 / 撤销上步 =====
+  function snapshot(){
+    const s=[];let sig='';
+    for(let r=0;r<G.rows;r++){
+      const row=[];
+      for(let c=0;c<G.cols;c++){
+        const d=cells[r][c],img=d.querySelector('img');
+        const p=d.querySelector('.paint'),ud=d.querySelector('.uDisc'),ur=d.querySelector('.uRing');
+        const rev=d.classList.contains('revealed');
+        const q={src:img.getAttribute('src')||'',disp:img.style.display||'',rev:rev,
+                 mark:d.dataset.mark||'',pb:p.style.background||'',pc:d.dataset.pc||'',
+                 ucols:d.dataset.ucol||'',uring:d.classList.contains('uRingOn'),
+                 ub:ud.style.background||'',ur:ur.style.background||''};
+        row.push(q);
+        sig+=(rev?'1':'0')+(q.mark||'-')+(q.pb?'p':'-')+(q.ucols?'c'+q.ucols:'-')+(q.uring?'r':'-');
+      }
+      s.push(row);
+    }
+    return {cells:s,flags:flagCount,opened:openedSafe,over:over,sig:sig};
+  }
+  function restore(st){
+    for(let r=0;r<G.rows;r++)for(let c=0;c<G.cols;c++){
+      const q=st.cells[r][c],d=cells[r][c];
+      const img=d.querySelector('img'),p=d.querySelector('.paint'),
+            ud=d.querySelector('.uDisc'),ur=d.querySelector('.uRing');
+      if(q.src)img.setAttribute('src',q.src);
+      img.style.display=q.disp||'block';
+      d.classList.toggle('revealed',q.rev);
+      d.classList.toggle('qmark',q.mark==='qm');
+      d.dataset.mark=q.mark;
+      p.style.background=q.pb||'transparent';
+      d.classList.toggle('painted',!!q.pb&&q.pb!=='transparent'&&q.pb!=='none');
+      if(q.pc)d.dataset.pc=q.pc;else delete d.dataset.pc;
+      if(q.ucols){
+        d.dataset.ucol=q.ucols;
+        const cols=q.ucols.split(',');
+        if(q.uring){d.classList.remove('uDiscOn');ud.style.background='';renderPie(ur,cols,0.85);d.classList.add('uRingOn')}
+        else{d.classList.remove('uRingOn');ur.style.background='';renderPie(ud,cols,0.5);d.classList.add('uDiscOn')}
+      }else{
+        delete d.dataset.ucol;d.classList.remove('uDiscOn','uRingOn');
+        ud.style.background='';ur.style.background='';
+      }
+    }
+    flagCount=st.flags;openedSafe=st.opened;over=!!st.over;
+    $('mineLeft').textContent=G.mines-flagCount;
+  }
+  function pushHist(){pending=snapshot()}
+  // 动作没改盘面就别记一步（否则撤销像"按了没反应"）
+  function settleHist(){
+    if(!pending)return;
+    if(pending.sig===snapshot().sig){pending=null;return}
+    hist.push(pending);pending=null;
+    if(hist.length>200)hist.shift();
+  }
+  function undo(){
+    if(!G)return;
+    pending=null;
+    const st=hist.pop();
+    if(!st){toast('没有可撤销的操作');return}
+    restore(st);
+    toast('已撤销上一步');
+  }
+
+  function syncTools(){
+    document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
+    document.querySelectorAll('#qmSeg button').forEach(b=>b.classList.toggle('on',(b.dataset.qm==='1')===qmOn));
+    document.querySelectorAll('#palette button').forEach(b=>b.classList.toggle('on',b.dataset.col===curColor));
+  }
+
+  function startTimer(){if(tick)return;tick=setInterval(()=>{$('timer').textContent=++timer},1000)}
+
+  function onFlag(r,c){
+    if(over)return;const d=cells[r][c];
+    if(d.classList.contains('revealed'))return;
+    // 问号开关：关=两态(空<->旗)；开=三态(空->旗->问号->空)，对应 Lua optQM
+    const st=d.dataset.mark||'';
+    if(qmOn){
+      if(st==='flag'){flagCount--;setQM(r,c)}          // 旗 -> 问号
+      else if(st==='qm'){setCell(r,c,'blank')}          // 问号 -> 空
+      else{setCell(r,c,'flag');flagCount++}             // 空 -> 旗
+    }else{
+      if(st==='flag'){flagCount--;setCell(r,c,'blank')} // 旗 -> 空
+      else if(st==='qm'){setQM(r,c)}                    // 问号 -> 旗
+      else{setCell(r,c,'flag');flagCount++}             // 空 -> 旗
+    }
+    $('mineLeft').textContent=G.mines-flagCount;
+  }
+
+  function flood(sr,sc){
+    const st=[[sr,sc]];let opened=0;
+    while(st.length){
+      const [r,c]=st.pop(),d=cells[r][c];
+      if(d.classList.contains('revealed'))continue;
+      if(d.dataset.mark==='flag')continue;
+      const v=board[r][c];
+      if(v===-1){
+        // 踩雷：图仍是「雷命中」，但整格按「旗子标记格」处理 —— 不置 revealed、
+        // 计入旗数、挡连锁/速推；不亮其他雷、不结束，玩家可以继续。
+        if(d.dataset.mark==='qm')flagCount--;
+        const img=d.querySelector('img');
+        img.src=IMG.boom;img.style.display='block';
+        d.classList.remove('revealed','qmark');
+        d.dataset.mark='flag';          // ★ 样式=雷命中，功能=旗
+        flagCount++;
+        $('mineLeft').textContent=G.mines-flagCount;
+        clearHintLayer();
+        toast('踩雷！该格已按旗子计入，继续排查');
+        continue;                 // 不扩散、不计入安全格
+      }
+      setCell(r,c,'num',v);opened++;openedSafe++;
+      if(v===0){
+        for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+          if(!dr&&!dc)continue;const nr=r+dr,nc=c+dc;
+          if(nr<0||nr>=G.rows||nc<0||nc>=G.cols)continue;
+          const nd=cells[nr][nc];
+          if(!nd.classList.contains('revealed')&&nd.dataset.mark!=='flag')st.push([nr,nc]);
+        }
+      }
+    }
+    return opened;
+  }
+
+  function around(r,c){
+    const out=[];
+    for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+      if(!dr&&!dc)continue;const nr=r+dr,nc=c+dc;
+      if(nr<0||nr>=G.rows||nc<0||nc>=G.cols)continue;
+      out.push([nr,nc]);
+    }
+    return out;
+  }
+  // 游戏 DoChordCell：单击已翻开的数字格 → ① 速翻(旗数==数字⇒其余安全) 不成 → ② 速标(未翻数==数字⇒全是雷)
+  function doChordCell(r,c){
+    const v=board[r][c];if(!(v>=1&&v<=8))return;
+    const nb=around(r,c);
+    const flags=nb.filter(([nr,nc])=>cells[nr][nc].dataset.mark==='flag').length;
+    const unrev=nb.filter(([nr,nc])=>!cells[nr][nc].classList.contains('revealed'));
+    // ① 速翻：旗数 == 数字 且 存在可翻邻居
+    if(flags===v){
+      const targets=unrev.filter(([nr,nc])=>cells[nr][nc].dataset.mark!=='flag');
+      if(targets.length){
+        if(!tick)startTimer();
+        for(const [nr,nc] of targets)flood(nr,nc);
+        clearAllMarks();checkWin();return;
+      }
+    }
+    // ② 速标：未翻开邻居数 == 数字 ⇒ 它们全是雷，把没插旗的一次插满
+    if(unrev.length===v){
+      let added=0;
+      for(const [nr,nc] of unrev){
+        const d=cells[nr][nc];
+        if(d.dataset.mark!=='flag'){
+          if(d.dataset.mark==='qm')flagCount--;   // 旗顶掉问号
+          setCell(nr,nc,'flag');flagCount++;added++;
+        }
+      }
+      if(added){
+        $('mineLeft').textContent=G.mines-flagCount;
+        clearAllMarks();checkWin();
+      }
+    }
+  }
+  // 左键：按当前动作走（开格 / 染色 / 画圆）
+  function onPrimary(r,c){
+    if(over)return;const d=cells[r][c];
+    if(mode==='paint'){pushHist();paintToggle(r,c);settleHist();return}
+    if(mode==='circle'){pushHist();circleToggle(r,c);settleHist();return}
+    if(d.classList.contains('revealed')){pushHist();doChordCell(r,c);settleHist();return}
+    pushHist();
+    if(!tick)startTimer();
+    flood(r,c);clearAllMarks();checkWin();settleHist();
+  }
+  // 右键：只有「开格」动作下才是插旗/速标；染色、画圆时整块禁用
+  function onSecondary(r,c){
+    if(over)return;
+    if(mode!=='open')return;
+    const d=cells[r][c];
+    if(d.classList.contains('revealed')){pushHist();doChordCell(r,c);settleHist();return}
+    pushHist();onFlag(r,c);settleHist();
+  }
+
+  function checkWin(){
+    const safe=G.rows*G.cols-G.mines;
+    if(openedSafe>=safe){
+      over=true;clearInterval(tick);tick=null;
+      // 自动标出所有雷
+      for(let r=0;r<G.rows;r++)for(let c=0;c<G.cols;c++)if(board[r][c]===-1&&cells[r][c].dataset.mark!=='flag')setCell(r,c,'flag');
+      $('mineLeft').textContent='0';
+      toast('🎉 通关！用时 '+timer+'s');
+    }
+  }
+
+  const STAGE_CLS={start:'stage-start',direct:'stage-direct',minus:'stage-minus',enumerate:'stage-enumerate',prob:'stage-prob'};
+
+  // 真提示数据：由游戏原码 HintFind/HintPhrase/HintConclCells/HintColorPlan 在 lua53 里算出并导出
+  // 结构逐字抄游戏的 §HintDraw：rings(数字格空心环) + discs(证据半透明圆) + concl(红环雷/绿环安全)
+  function realHint(idx){
+    if(!G)return null;
+    const arr=HINT_DATA.find(x=>x.id===G.id);
+    return arr ? arr.steps[idx] : null;
+  }
+  // 把「玩家当前点出的盘面」导出成游戏 DebugLoadBoard 吃的 ASCII：
+  //   已开数字→0-8，旗→F，未开/问号/涂色→.（未知）
+  function boardToAscii(){
+    const rows=[];
+    for(let r=0;r<G.rows;r++){
+      let line='';
+      for(let c=0;c<G.cols;c++){
+        const d=cells[r][c];
+        if(d.classList.contains('revealed')){
+          const v=board[r][c];
+          line += (v>=0&&v<=8)?String(v):'0';   // 已开格用真数字
+        } else if(d.dataset.mark==='flag'){
+          line+='F';
+        } else {
+          line+='.';                             // 未开/问号/涂色都算未知
+        }
+      }
+      rows.push(line);
+    }
+    return rows.join('\n');
+  }
+  // 现场求解：读当前盘面 → 浏览器里的游戏原码 HintTrigger → 真文案/圈线/结论
+  function liveSolve(){
+    if(!window.Solver||!window.Solver.ready)return null;
+    return window.Solver.solve(boardToAscii(), G.mines, G.rows, G.cols);
+  }
+  // 同格多色 → 扇形饼图（conic-gradient）：正色右半、负色左半，首尾相接铺满整圆，不混色
+  function renderPie(el,cols,alpha){
+    if(!el)return;
+    const list=(cols||[]).filter(Boolean);
+    if(!list.length){el.style.background='';return}
+    const n=list.length,step=360/n,p=[];
+    for(let i=0;i<n;i++)p.push(hexA(list[i],alpha)+' '+(step*i).toFixed(2)+'deg '+(step*(i+1)).toFixed(2)+'deg');
+    el.style.background='conic-gradient(from 0deg,'+p.join(',')+')';
+  }
+  function drawHintGraphics(h){
+    clearHintLayer();
+    if(!h)return;
+    // 证据半透明圆：同格多色合成扇形（右半=正色 λ>0 / 左半=负色 λ<0）
+    const byCell={};
+    (h.discs||[]).forEach(x=>{
+      const k=x.r+'_'+x.c;(byCell[k]=byCell[k]||[]).push(x);
+    });
+    Object.keys(byCell).forEach(k=>{
+      const arr=byCell[k].slice().sort((a,b)=>(a.half==='L'?1:0)-(b.half==='L'?1:0));
+      const d=cells[arr[0].r]&&cells[arr[0].r][arr[0].c];if(!d)return;
+      // 颜色/透明度都用游戏导出的原值（组合权重格 α150、链推出格 α130、假设格 α190）
+      renderPie(d.querySelector('.hintDisc'),arr.map(x=>x.col),(arr[0].a!=null)?arr[0].a:0.56);
+      d.classList.add('hDisc');
+    });
+    // 证据数字格空心环（游戏 HintCCol 算出的颜色）
+    (h.rings||[]).forEach(x=>{
+      const d=cells[x.r]&&cells[x.r][x.c];if(!d)return;
+      d.style.setProperty('--hc',x.col);
+      d.classList.add('hRing');
+    });
+    // 结论格：游戏 HintConclCells + 亮红环雷 / 亮绿环安全
+    (h.concl||[]).forEach(x=>{
+      const d=cells[x.r]&&cells[x.r][x.c];if(!d)return;
+      d.querySelector('.hintRing').style.borderColor=x.mine?CONCL_MINE:CONCL_SAFE;
+      d.style.setProperty('--hc',x.mine?CONCL_MINE:CONCL_SAFE);
+      d.classList.add('hRing','justhint');
+    });
+  }
+
+  // 游戏 HintPaint 输出的富文本：<color=#RRGGBBAA>…</color> + \n 断行。
+  // 直接照游戏已上色的结果渲染，不再在 JS 里仿写上色规则。
+  function gameRichToHtml(t){
+    return String(t||'').split('\n').map(line=>{
+      let h='', last=0, re=/<color=#([0-9A-Fa-f]{6})(?:[0-9A-Fa-f]{2})?>([\s\S]*?)<\/color>/g, m;
+      while((m=re.exec(line))){
+        h+=line.slice(last,m.index);
+        h+='<span style="color:#'+m[1]+'">'+m[2]+'</span>';
+        last=m.index+m[0].length;
+      }
+      h+=line.slice(last);
+      return h;
+    }).join('\n');
+  }
+
+  function showHintWin(h){
+    $('hwTitle').textContent='提示 · '+(h.tier||'游戏求解');
+    $('hwBody').innerHTML=gameRichToHtml(h.phraseHtml||h.phraseLines||h.phrase||'');
+    const w=$('hintWin');w.classList.add('show');w.style.left='50%';w.style.top='';w.style.transform='translateX(-50%)';
+  }
+  function hideHintWin(){$('hintWin').classList.remove('show')}
+  $('hwClose').onclick=hideHintWin;
+  (function makeWinDraggable(){
+    const w=$('hintWin'),head=$('hwHead');let drag=null;
+    head.addEventListener('pointerdown',e=>{
+      if(e.target.id==='hwClose')return;
+      const r=w.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top};
+      w.style.left=r.left+'px';w.style.top=r.top+'px';w.style.bottom='auto';w.style.transform='none';
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove',e=>{
+      if(!drag)return;
+      w.style.left=Math.max(4,Math.min(innerWidth-w.offsetWidth-4,e.clientX-drag.dx))+'px';
+      w.style.top=Math.max(4,Math.min(innerHeight-40,e.clientY-drag.dy))+'px';
+    });
+    head.addEventListener('pointerup',()=>{drag=null});
+  })();
+
+  let liveData=null;   // 现场求解结果 {mines,safes,h}
+  // 单步提示：直接用游戏原码（Lua）算出的 圆/环 + 文案，一次给全
+  function doHint(){
+    if(!G||over)return;
+    const live=(window.Solver&&window.Solver.ready)?liveSolve():null;
+    if(live && live.ok){
+      // ★ 现场求解：读的是玩家当前盘面，不是预导出的轨迹步
+      const mines=(live.concl||[]).filter(x=>x.mine).map(x=>[x.r,x.c]);
+      const safes=(live.concl||[]).filter(x=>!x.mine).map(x=>[x.r,x.c]);
+      liveData={mines,safes,h:live};
+      hintData=null;hintMode='lua';
+      drawHintGraphics(live);
+      if(live.phrase)showHintWin(live);else hideHintWin();
+      const tag=live.tier||'现场推理';
+      const desc=live.phraseHtml?gameRichToHtml(live.phraseHtml):(live.phraseLines||live.phrase||'');
+      $('hintOut').innerHTML='<span class="stage-tag stage-direct">'+tag+'</span>'+
+        '<div class="hint-text" style="white-space:pre-line">'+desc+'</div>'+
+        '<div class="hint-count">按当前盘面现场推理 · 确定雷 '+mines.length+' 格 / 安全格 '+safes.length+' 格'+
+        (live.mode?' · 证书 '+live.mode:'')+'</div>';
+      $('applyBtn').disabled=false;
+      return;
+    }
+    // 回退：求解器未就绪时用预导出轨迹（开窗初期 fengari 还在加载）
+    if(hintIdx<0)hintIdx=1;
+    const idx = hintShownIdx>=0 ? hintShownIdx : hintIdx;
+    if(idx>=G.steps.length){toast('轨迹已走完');return}
+    const s=G.steps[idx];
+    const h=realHint(idx);
+    hintData=s;liveData=null;hintShownIdx=idx;hintMode='lua';hintIdx=idx+1;
+    drawHintGraphics(h);
+    if(h&&h.phrase)showHintWin(h);else hideHintWin();
+    const tag=(h&&h.hintOk!==false&&h.tier) ? h.tier : (STAGE_NAME[s.cls||s.stage]||s.label||s.stage);
+    const cls=STAGE_CLS[s.cls||s.stage]||'stage-start';
+    const desc=h&&h.phraseHtml ? gameRichToHtml(h.phraseHtml) : (h&&h.phrase?h.phrase:(h&&h.info?h.info:''));
+    $('hintOut').innerHTML='<span class="stage-tag '+cls+'">'+tag+'</span>'+
+      '<div class="hint-text" style="white-space:pre-line">'+desc+'</div>'+
+      '<div class="hint-count">第 '+(idx+1)+' / '+G.steps.length+' 步（预导出）· 确定雷 '+s.mines.length+' 格 / 安全格 '+s.safes.length+' 格'+
+      (h&&h.mode?' · 证书 '+h.mode:'')+'</div>';
+    $('applyBtn').disabled=false;
+  }
+
+  function applyHint(){
+    if(liveData){
+      pushHist();
+      if(!tick)startTimer();
+      liveData.safes.forEach(([r,c])=>{if(cells[r]&&cells[r][c]&&!cells[r][c].classList.contains('revealed'))flood(r,c)});
+      liveData.mines.forEach(([r,c])=>{if(cells[r]&&cells[r][c]&&!cells[r][c].classList.contains('revealed')&&cells[r][c].dataset.mark!=='flag'){
+        setCell(r,c,'flag');flagCount++;
+      }});
+      $('mineLeft').textContent=G.mines-flagCount;
+      clearHintLayer();hideHintWin();checkWin();
+      $('applyBtn').disabled=true;liveData=null;settleHist();
+      return;
+    }
+    if(!hintData)return;
+    pushHist();
+    if(!tick)startTimer();
+    if(hintData.board)replayBoard(hintData.board);
+    else{
+      hintData.safes.forEach(([r,c])=>{if(cells[r]&&cells[r][c]&&!cells[r][c].classList.contains('revealed'))flood(r,c)});
+      hintData.mines.forEach(([r,c])=>{if(cells[r]&&cells[r][c]&&!cells[r][c].classList.contains('revealed')&&cells[r][c].dataset.mark!=='flag'){
+        setCell(r,c,'flag');flagCount++;
+      }});
+    }
+    clearHintLayer();hideHintWin();checkWin();
+    $('applyBtn').disabled=true;hintData=null;hintShownIdx=-1;settleHist();
+  }
+
+  // ===== 解题轨迹进度条（棋盘下方）=====
+  // 第 n 步的画面 = 「第 0..n-1 步全部落地（翻开安全格 / 插旗）」+「第 n 步只染色」（确定雷红 / 安全绿）
+  // 第 n 步本身不翻开、不插旗，只做颜色标记。
+  let qqslStep=0;
+  const QQSL_RED='#e53935', QQSL_GREEN='#43a047';
+  // 5 种分类
+  const STAGE_NAME={start:'首开中心格',direct:'单集合',minus:'双集合',enumerate:'枚举假设',
+                    prob_enum:'概率枚举',prob:'概率枚举',probability:'概率枚举',guess:'概率枚举'};
+  // 前 n 步落地后的盘面：就是第 n-1 步的 board 快照；n=0 用第 0 步（首开中心格）的落点
+  function qqslBaseBoard(n){
+    if(!G||!G.steps||!G.steps.length)return null;
+    if(n<=0)return G.steps[0].board||null;
+    return G.steps[n-1].board||null;
+  }
+  function qqslGoto(i,noHist){
+    if(!G||!G.steps||!G.steps.length)return;
+    const n=Math.max(0,Math.min(G.steps.length-1,i));
+    const last=G.steps.length-1;
+    if(!noHist)pushHist();
+    qqslStep=n;
+    $('qqslRange').max=last;
+    $('qqslRange').value=n;
+    // 落地：把这一步之前的全部步重放到盘面上（翻开 + 插旗 + 剩余雷数）
+    over=false;
+    clearHintLayer();
+    const base=qqslBaseBoard(n);
+    if(base)replayBoard(base); else clearPaint();
+    const s=G.steps[n];
+    paintStep(s);                              // 本步只染色，不翻开、不插旗
+    // 盘面已换，旧提示目标作废
+    liveData=null;hintData=null;hintShownIdx=-1;
+    $('applyBtn').disabled=true;
+    $('qqslPrev').disabled=(n<=0);
+    $('qqslNext').disabled=(n>=last);
+    const name=STAGE_NAME[s.cls||s.stage]||s.label||s.stage||'';
+    // 括号里写「细分类型」：cls 与 stage 不同时用细分名（如 概率枚举），否则用原 label
+    const paren=(s.cls&&s.cls!==s.stage)?(STAGE_NAME[s.cls]||s.label||''):(s.label||'');
+    $('qqslHintLine').textContent='第'+n+'/'+last+'步 '+name+
+      ' · 确定雷 '+s.mines.length+' 格 · 安全格 '+s.safes.length+' 格'+
+      (paren?'（'+paren+'）':'');
+    if(!noHist)settleHist();
+  }
+  $('qqslRange').oninput=e=>qqslGoto(+e.target.value);
+  $('qqslPrev').onclick=()=>qqslGoto(qqslStep-1);
+  $('qqslNext').onclick=()=>qqslGoto(qqslStep+1);
+  // 键盘 ←/→ 也能上/下一步（焦点不在输入框时）
+  document.addEventListener('keydown',e=>{
+    if(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+    if(e.key==='ArrowLeft'){e.preventDefault();qqslGoto(qqslStep-1)}
+    else if(e.key==='ArrowRight'){e.preventDefault();qqslGoto(qqslStep+1)}
+  });
+
+  $('zoomOut').onclick=()=>zoomBy(-4);
+  $('zoomIn').onclick=()=>zoomBy(4);
+  $('zoomFit').onclick=zoomFit;
+
+  $('hintBtn').onclick=doHint;
+  $('applyBtn').onclick=applyHint;
+  $('resetBtn').onclick=()=>startGame(G);
+  $('undoBtn').onclick=undo;
+
+  // 颜色盘
+  const pal=$('palette');
+  PALETTE.forEach(p=>{
+    const b=document.createElement('button');
+    b.dataset.col=p.c;b.title=p.n;b.style.background=p.c;
+    b.onclick=()=>{curColor=p.c;syncTools()};
+    pal.appendChild(b);
+  });
+  // 动作 / 问号
+  $('modeSeg').onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    mode=b.dataset.mode;syncTools();
+  };
+  $('qmSeg').onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    qmOn=b.dataset.qm==='1';syncTools();
+  };
+  $('clearPaintBtn').onclick=()=>{if(!G)return;pushHist();clearUserPaints();settleHist();toast('已清除所有染色')};
+  $('clearCircleBtn').onclick=()=>{if(!G)return;pushHist();clearUserCircles();settleHist();toast('已清除所有圆圈')};
+  syncTools();
+
+  // 屏幕尺寸变化（旋屏 / 地址栏收放）时，移动端重新适应宽度
+  let _lastVW=window.innerWidth;
+  window.addEventListener('resize',()=>{
+    const w=window.innerWidth;
+    if(w>820||!G)return;
+    if(Math.abs(w-_lastVW)>30){_lastVW=w;zoomFit()}
+  });
+
+  // 初始加载第一张
+  startGame(GAMES[0]);
+})();
+</script>
+</body>
+</html>
